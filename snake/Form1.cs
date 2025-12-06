@@ -27,9 +27,13 @@ namespace snake
         private string playerName = "";
         private const string resultsFile = "snake_results.csv";
         private List<GameResult> results = new List<GameResult>();
+        private string lastSavedDate = ""; // para resaltar el resultado recién guardado
 
         // DataGridView para mostrar los mejores resultados
         private DataGridView dgvResults;
+
+        // Label para el título de la tabla de resultados (se agregó para evitar errores de contexto)
+        private Label lblTablaResultados;
 
         public Form1()
         {
@@ -58,6 +62,18 @@ namespace snake
             dgvResults.Columns.Add("Tiempo", "Tiempo (s)");
             dgvResults.Columns.Add("Fecha", "Fecha");
             this.Controls.Add(dgvResults);
+
+            // Inicializar lblTablaResultados (se usará para mostrar el título encima de la tabla)
+            lblTablaResultados = new Label
+            {
+                Text = "Mejores resultados",
+                AutoSize = false,
+                Size = new Size(dgvResults.Width, 30),
+                TextAlign = ContentAlignment.MiddleCenter,
+                Font = new Font("Segoe UI", 12, FontStyle.Bold),
+                Visible = false
+            };
+            this.Controls.Add(lblTablaResultados);
 
             // Cargar historial al iniciar
             LoadResults();
@@ -111,6 +127,7 @@ namespace snake
             time = 0;
             lblScore.Text = "Puntaje: 0";
             lblTime.Text = "Tiempo: 0";
+            lastSavedDate = "";
 
             // Crear serpiente inicial (3 segmentos)
             int startX = gameArea.Width / 2;
@@ -142,8 +159,12 @@ namespace snake
         {
             if (food != null)
             {
-                gameArea.Controls.Remove(food);
+                if (gameArea.Controls.Contains(food))
+                    gameArea.Controls.Remove(food);
+                food.Dispose();
+                food = null;
             }
+
             int foodSize = 40;
             food = new PictureBox
             {
@@ -151,17 +172,41 @@ namespace snake
                 SizeMode = PictureBoxSizeMode.StretchImage,
                 BackColor = Color.Transparent
             };
-            food.Image = Properties.Resources.Manzana;
+            try
+            {
+                food.Image = Properties.Resources.Manzana;
+            }
+            catch
+            {
+                // Si no existe la imagen en recursos, usar un color de relleno
+                food.BackColor = Color.Red;
+            }
 
-            Point pos;
+            Point pos = Point.Empty;
+            // Cálculo seguro de celdas disponibles (evita ArgumentOutOfRange en Random)
+            int maxXCells = (gameArea.Width - foodSize) / segmentSize;
+            int maxYCells = (gameArea.Height - foodSize) / segmentSize;
+            maxXCells = Math.Max(0, maxXCells);
+            maxYCells = Math.Max(0, maxYCells);
+
+            // Intentar ubicar comida en una posición libre; limitamos intentos para evitar bucle infinito
+            const int maxAttempts = 100;
+            int attempts = 0;
             do
             {
-                int maxX = (gameArea.Width - foodSize) / segmentSize;
-                int maxY = (gameArea.Height - foodSize) / segmentSize;
-                int x = rand.Next(0, maxX) * segmentSize;
-                int y = rand.Next(0, maxY) * segmentSize;
-                pos = new Point(x, y);
-            } while (SnakeContains(pos));
+                int cellX = (maxXCells > 0) ? rand.Next(0, maxXCells + 1) : 0;
+                int cellY = (maxYCells > 0) ? rand.Next(0, maxYCells + 1) : 0;
+                pos = new Point(cellX * segmentSize, cellY * segmentSize);
+
+                Rectangle foodRect = new Rectangle(pos, new Size(foodSize, foodSize));
+                bool collides = snake.Any(s => s.Bounds.IntersectsWith(foodRect));
+                if (!collides)
+                    break;
+
+                attempts++;
+            } while (attempts < maxAttempts);
+
+            // Si no se halló posición libre, colocar en 0,0 como fallback
             food.Location = pos;
             gameArea.Controls.Add(food);
             food.BringToFront();
@@ -169,6 +214,7 @@ namespace snake
 
         /// <summary>
         /// Verifica si la serpiente contiene una posición específica.
+        /// (No se usa ahora para comida más grande; se mantiene para compatibilidad.)
         /// </summary>
         private bool SnakeContains(Point pos)
         {
@@ -194,6 +240,8 @@ namespace snake
         /// </summary>
         private void MoveSnake()
         {
+            if (snake.Count == 0) return;
+
             Point newHeadPos = snake[0].Location;
             switch (direction)
             {
@@ -217,7 +265,8 @@ namespace snake
             }
             snake[0].Location = newHeadPos;
 
-            if (snake[0].Bounds.IntersectsWith(food.Bounds))
+            // Comprobar colisión con comida (si existe)
+            if (food != null && snake[0].Bounds.IntersectsWith(food.Bounds))
             {
                 score++;
                 lblScore.Text = $"Puntaje: {score}";
@@ -238,6 +287,8 @@ namespace snake
         /// </summary>
         private void CheckCollision()
         {
+            if (snake.Count == 0) return;
+
             Point headPos = snake[0].Location;
             if (headPos.X < 0 || headPos.X >= gameArea.Width ||
                 headPos.Y < 0 || headPos.Y >= gameArea.Height)
@@ -325,6 +376,7 @@ namespace snake
                 Time = time,
                 Date = DateTime.Now.ToString("yyyy-MM-dd HH:mm")
             };
+            lastSavedDate = result.Date;
             results.Add(result);
             SaveResultsToFile();
         }
@@ -344,7 +396,10 @@ namespace snake
                     }
                 }
             }
-            catch { /* Manejo simple de errores */ }
+            catch (Exception ex)
+            {
+                MessageBox.Show("Error al guardar resultados: " + ex.Message, "Error", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            }
         }
 
         /// <summary>
@@ -353,29 +408,37 @@ namespace snake
         private void LoadResults()
         {
             results.Clear();
-            if (!File.Exists(resultsFile))
-            {
-                File.Create(resultsFile).Close();
-                return;
-            }
             try
             {
+                if (!File.Exists(resultsFile))
+                {
+                    File.Create(resultsFile).Close();
+                    return;
+                }
+
                 foreach (var line in File.ReadAllLines(resultsFile))
                 {
+                    if (string.IsNullOrWhiteSpace(line)) continue;
                     var parts = line.Split(',');
                     if (parts.Length == 4)
                     {
+                        int parsedScore, parsedTime;
+                        int.TryParse(parts[1], out parsedScore);
+                        int.TryParse(parts[2], out parsedTime);
                         results.Add(new GameResult
                         {
                             Player = parts[0],
-                            Score = int.Parse(parts[1]),
-                            Time = int.Parse(parts[2]),
+                            Score = parsedScore,
+                            Time = parsedTime,
                             Date = parts[3]
                         });
                     }
                 }
             }
-            catch { /* Manejo simple de errores */ }
+            catch (Exception ex)
+            {
+                MessageBox.Show("Error al cargar resultados: " + ex.Message, "Error", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            }
         }
 
         /// <summary>
@@ -390,7 +453,8 @@ namespace snake
             for (int i = 0; i < ordered.Count; i++)
             {
                 int idx = dgvResults.Rows.Add(ordered[i].Player, ordered[i].Score, ordered[i].Time, ordered[i].Date);
-                if (ordered[i].Player == playerName && ordered[i].Score == score && ordered[i].Time == time && ordered[i].Date == DateTime.Now.ToString("yyyy-MM-dd HH:mm"))
+                if (!string.IsNullOrEmpty(lastSavedDate) &&
+                    ordered[i].Player == playerName && ordered[i].Score == score && ordered[i].Time == time && ordered[i].Date == lastSavedDate)
                 {
                     highlightRow = idx;
                 }
@@ -421,6 +485,7 @@ namespace snake
             Button buttonOk = new Button();
             form.Text = title;
             label.Text = prompt;
+            label.AutoSize = true;
             textBox.Width = 200;
             buttonOk.Text = "OK";
             buttonOk.DialogResult = DialogResult.OK;
@@ -439,3 +504,4 @@ namespace snake
         }
     }
 }
+
