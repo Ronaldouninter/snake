@@ -44,26 +44,31 @@ namespace snake
             timeTimer.Tick += TimeTimer_Tick;
             btnStart.Visible = true;
 
-            // Inicializar y configurar el DataGridView
+            // Asegurar intervalo del timer del juego (si no está definido en el diseñador)
+            // Un intervalo demasiado bajo o 0 puede provocar comportamientos inesperados.
+            if (gameTimer.Interval <= 0)
+                gameTimer.Interval = 150; // 150 ms por paso (ajusta si quieres más/menos velocidad)
+
+            // Inicializar y configurar el DataGridView (invisible por defecto)
             dgvResults = new DataGridView
             {
                 Location = new Point(650, 50),
-                Size = new Size(400, 400),
-                ReadOnly = true,
+                Size = new Size(280, 200),
+                ReadOnly = true,    
                 AllowUserToAddRows = false,
                 AllowUserToDeleteRows = false,
                 SelectionMode = DataGridViewSelectionMode.FullRowSelect,
                 RowHeadersVisible = false,
                 Visible = false,
-                Font = new Font("Segoe UI", 10)
+                Font = new Font("Segoe UI", 10),
+                TabStop = false,   // evitar que capture el foco con Tab
+                Enabled = false    // evitar que procese teclas (flechas)
             };
             dgvResults.Columns.Add("Jugador", "Jugador");
             dgvResults.Columns.Add("Puntaje", "Puntaje");
-            dgvResults.Columns.Add("Tiempo", "Tiempo (s)");
-            dgvResults.Columns.Add("Fecha", "Fecha");
             this.Controls.Add(dgvResults);
 
-            // Inicializar lblTablaResultados (se usará para mostrar el título encima de la tabla)
+            // Inicializar lblTablaResultados (no se usará visible cuando la tabla se muestra al lado del label)
             lblTablaResultados = new Label
             {
                 Text = "Mejores resultados",
@@ -75,9 +80,47 @@ namespace snake
             };
             this.Controls.Add(lblTablaResultados);
 
-            // Cargar historial al iniciar
+            // Cargar historial al iniciar pero no mostrar la tabla
             LoadResults();
-            ShowResultsTable();
+
+            // Asegurar que el formulario reciba teclado al arrancar la app
+            this.ActiveControl = null;
+            this.Focus();
+        }
+
+        /// <summary>
+        /// Intercepta teclas a bajo nivel para asegurar que las flechas siempre cambien la dirección,
+        /// incluso cuando otros controles están presentes o tienen foco.
+        /// </summary>
+        protected override bool ProcessCmdKey(ref Message msg, Keys keyData)
+        {
+            // Cerrar tabla con Escape
+            if (keyData == Keys.Escape && dgvResults != null && dgvResults.Visible)
+            {
+                dgvResults.Visible = false;
+                this.ActiveControl = null;
+                this.Focus();
+                return true;
+            }
+
+            // Manejar flechas: cambiar dirección
+            switch (keyData)
+            {
+                case Keys.Up:
+                    if (direction != "Down") direction = "Up";
+                    return true;
+                case Keys.Down:
+                    if (direction != "Up") direction = "Down";
+                    return true;
+                case Keys.Left:
+                    if (direction != "Right") direction = "Left";
+                    return true;
+                case Keys.Right:
+                    if (direction != "Left") direction = "Right";
+                    return true;
+            }
+
+            return base.ProcessCmdKey(ref msg, keyData);
         }
 
         /// <summary>
@@ -111,6 +154,24 @@ namespace snake
                 dgvResults.Visible = false;
                 lblTablaResultados.Visible = false;
                 StartGame();
+            }
+        }
+
+        /// <summary>
+        /// Evento del botón RESULTADOS (muestra/oculta el DataGridView al lado del botón Puntaje).
+        /// </summary>
+        private void btnResults_Click(object sender, EventArgs e)
+        {
+            if (dgvResults.Visible)
+            {
+                dgvResults.Visible = false;
+                // devolver foco al formulario para que las flechas vuelvan a controlar la serpiente
+                this.ActiveControl = null;
+                this.Focus();
+            }
+            else
+            {
+                ShowResultsPopup();
             }
         }
 
@@ -150,6 +211,10 @@ namespace snake
             // Iniciar timers
             gameTimer.Start();
             timeTimer.Start();
+
+            // Asegurarse de que el formulario tenga foco al iniciar para recibir las flechas
+            this.ActiveControl = null; // importante: que el Form sea quien reciba el teclado (KeyPreview)
+            this.Focus();
         }
 
         /// <summary>
@@ -259,10 +324,13 @@ namespace snake
                     break;
             }
 
+            // Mover segmentos desde la cola hacia la cabeza
             for (int i = snake.Count - 1; i > 0; i--)
             {
                 snake[i].Location = snake[i - 1].Location;
             }
+
+            // Actualizar cabeza una sola vez
             snake[0].Location = newHeadPos;
 
             // Comprobar colisión con comida (si existe)
@@ -316,7 +384,8 @@ namespace snake
             timeTimer.Stop();
             SaveResult();
             MessageBox.Show($"Perdiste. Puntaje final: {score}", "Snake", MessageBoxButtons.OK, MessageBoxIcon.Information);
-            ShowResultsTable();
+            // Mostrar la tabla al lado del botón RESULTADOS cuando termina la partida
+            ShowResultsPopup();
             btnStart.Visible = true;
         }
 
@@ -331,9 +400,19 @@ namespace snake
 
         /// <summary>
         /// Controla el cambio de dirección con las flechas.
+        /// También cierra el DataGridView con Escape si está abierto.
         /// </summary>
         private void Form1_KeyDown(object sender, KeyEventArgs e)
         {
+            // Cerrar tabla con Escape
+            if (e.KeyCode == Keys.Escape && dgvResults != null && dgvResults.Visible)
+            {
+                dgvResults.Visible = false;
+                this.ActiveControl = null;
+                this.Focus();
+                return;
+            }
+
             switch (e.KeyCode)
             {
                 case Keys.Up:
@@ -442,9 +521,9 @@ namespace snake
         }
 
         /// <summary>
-        /// Muestra la tabla de mejores resultados ordenada y resalta el resultado actual.
+        /// Muestra la tabla de resultados al lado del botón RESULTADOS y resalta el resultado actual si procede.
         /// </summary>
-        private void ShowResultsTable()
+        private void ShowResultsPopup()
         {
             LoadResults();
             dgvResults.Rows.Clear();
@@ -452,26 +531,49 @@ namespace snake
             int highlightRow = -1;
             for (int i = 0; i < ordered.Count; i++)
             {
-                int idx = dgvResults.Rows.Add(ordered[i].Player, ordered[i].Score, ordered[i].Time, ordered[i].Date);
+                int idx = dgvResults.Rows.Add(ordered[i].Player, ordered[i].Score);
                 if (!string.IsNullOrEmpty(lastSavedDate) &&
                     ordered[i].Player == playerName && ordered[i].Score == score && ordered[i].Time == time && ordered[i].Date == lastSavedDate)
                 {
                     highlightRow = idx;
                 }
             }
-            // Centrar la tabla y el título en el formulario principal
-            dgvResults.Left = (this.ClientSize.Width - dgvResults.Width) / 2;
-            dgvResults.Top = (this.ClientSize.Height - dgvResults.Height) / 2;
-            lblTablaResultados.Left = dgvResults.Left;
-            lblTablaResultados.Top = dgvResults.Top - 40;
-            lblTablaResultados.Visible = true;
+
+            // Posicionar la tabla al lado del botón RESULTADOS (derecha). Evitar solapamiento del botón.
+            int x = btnResults.Right + 8;
+            int y = btnResults.Top;
+            if (x + dgvResults.Width > this.ClientSize.Width)
+                x = btnResults.Left - dgvResults.Width - 8; // intentar a la izquierda del botón si no cabe a la derecha
+            if (x < 8) x = 8;
+            if (y + dgvResults.Height > this.ClientSize.Height)
+                y = this.ClientSize.Height - dgvResults.Height - 8;
+            if (y < 8) y = 8;
+
+            dgvResults.Left = x;
+            dgvResults.Top = y;
+
             dgvResults.Visible = true;
+            dgvResults.BringToFront();
+
+            // Mantener foco en el Form para recibir teclas (KeyPreview)
+            this.ActiveControl = null;
+            this.Focus();
+
             if (highlightRow >= 0)
             {
                 dgvResults.Rows[highlightRow].DefaultCellStyle.BackColor = Color.Yellow;
                 dgvResults.Rows[highlightRow].DefaultCellStyle.Font = new Font(dgvResults.Font, FontStyle.Bold);
                 dgvResults.FirstDisplayedScrollingRowIndex = highlightRow;
             }
+        }
+
+        /// <summary>
+        /// Muestra la tabla de mejores resultados ordenada y resalta el resultado actual.
+        /// (Se mantiene para compatibilidad; ahora delega a ShowResultsPopup para mostrar al lado del label.)
+        /// </summary>
+        private void ShowResultsTable()
+        {
+            ShowResultsPopup();
         }
 
         /// <summary>

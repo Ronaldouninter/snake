@@ -35,6 +35,7 @@
             this.timeTimer = new System.Windows.Forms.Timer(this.components);
             this.gameArea = new System.Windows.Forms.Panel();
             this.btnStart = new System.Windows.Forms.Button();
+            this.btnResults = new System.Windows.Forms.Button();
             this.SuspendLayout();
             // 
             // lblScore
@@ -47,6 +48,17 @@
             this.lblScore.Size = new System.Drawing.Size(86, 21);
             this.lblScore.TabIndex = 1;
             this.lblScore.Text = "Puntaje: 0";
+            // 
+            // btnResults
+            // 
+            this.btnResults.Font = new System.Drawing.Font("Segoe UI", 9F, System.Drawing.FontStyle.Regular);
+            this.btnResults.Location = new System.Drawing.Point(120, 12);
+            this.btnResults.Name = "btnResults";
+            this.btnResults.Size = new System.Drawing.Size(100, 27);
+            this.btnResults.TabIndex = 4;
+            this.btnResults.Text = "RESULTADOS";
+            this.btnResults.UseVisualStyleBackColor = true;
+            this.btnResults.Click += new System.EventHandler(this.btnResults_Click);
             // 
             // lblTime
             // 
@@ -93,6 +105,7 @@
             this.AutoScaleMode = System.Windows.Forms.AutoScaleMode.Font;
             this.BackColor = System.Drawing.SystemColors.HotTrack;
             this.ClientSize = new System.Drawing.Size(650, 480);
+            this.Controls.Add(this.btnResults);
             this.Controls.Add(this.lblTime);
             this.Controls.Add(this.lblScore);
             this.Controls.Add(this.gameArea);
@@ -112,5 +125,6 @@
         private System.Windows.Forms.Timer timeTimer;
         private System.Windows.Forms.Panel gameArea;
         private System.Windows.Forms.Button btnStart;
+        private System.Windows.Forms.Button btnResults;
     }
 }
